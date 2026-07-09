@@ -1,0 +1,60 @@
+name: Release fab packages
+
+# Builds a per-board fabrication package (Gerbers + drill + pick-and-place, and,
+# for the KiCad-source boards, BOM + netlist) and attaches every zip to a
+# GitHub Release.
+#
+#   - Push a tag  `vX.Y.Z`         -> release cut for that tag
+#   - Run manually (workflow_dispatch, provide a tag) -> tag + release created
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create (e.g. v1.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Re-export KiCad projects with kicad-cli
+        run: |
+          docker run --rm \
+            -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD":/work -w /work \
+            ghcr.io/kicad/kicad:9.0 \
+            bash .github/scripts/export-kicad.sh build
+
+      - name: Package all boards into per-board zips
+        run: bash .github/scripts/package.sh
+
+      - name: Determine tag
+        id: tag
+        run: echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fab-packages
+          path: dist/*
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS

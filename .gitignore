@@ -39,3 +39,7 @@ bom/
 
 # user file system
 .DS_Store
+
+# Release workflow build outputs
+/build/
+/dist/
